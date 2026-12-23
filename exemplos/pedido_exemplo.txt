@@ -1,0 +1,4 @@
+HDRPED-001   20261220Loja Exemplo LTDA             
+ITMSKU-100   Camiseta basica M             000020000004990
+ITMSKU-200   Bone aba reta                 000010000003990
+TOT000000013970002
