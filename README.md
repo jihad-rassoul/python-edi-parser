@@ -1,11 +1,34 @@
 # Parser EDI posicional
 
+[![CI](https://github.com/jihad-rassoul/python-edi-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/jihad-rassoul/python-edi-parser/actions/workflows/ci.yml)
+
 Quem trabalha com integração já viu arquivo texto de largura fixa: sem vírgula, sem JSON, cada campo numa posição combinada. Este projeto é um parser desse tipo de arquivo, com um layout de exemplo que eu mesmo defini (fictício, não é layout de empresa nenhuma), convertendo o arquivo para JSON.
 
 ```bash
 python3 edi_parser.py exemplos/pedido_exemplo.txt
 python3 edi_parser.py exemplos/pedido_exemplo.txt --saida pedido.json
 ```
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    A[Arquivo posicional<br/>HDR / ITM / TOT] --> B[parse: fatia por posição<br/>e valida tipo de cada registro]
+    B --> C{Conferência de fechamento<br/>TOT = soma dos ITM?<br/>qtd confere?}
+    C -->|não| D[ErroDeLayout com<br/>linha e campo do problema]
+    C -->|sim| E[dict / JSON<br/>dinheiro em reais]
+```
+
+## Decisões técnicas e trade-offs
+
+| Decisão | Por quê | Trade-off |
+|---|---|---|
+| Dinheiro calculado em `Decimal` a partir dos centavos | `float` erra no centavo (`0.1*3 = 0.30000000000000004`) e rejeitaria arquivo válido na conferência do TOT | JSON sai em `float` (49.9) por legibilidade; quem consome para faturar deve reconverter para centavos |
+| Conferência de fechamento (total + qtd do TOT) | Arquivo truncado/corrompido é detectado na borda, não no meio do faturamento | Arquivo "quase certo" é rejeitado inteiro — de propósito: em integração, meio-pedido é pior que erro claro |
+| Erro sempre com número da linha e campo | Quem recebe o arquivo de um parceiro precisa apontar o problema sem abrir o arquivo na mão | — |
+| Falha rápida no primeiro erro (não acumula) | Simples e previsível para CLI | Corrigir um arquivo muito quebrado exige algumas rodadas |
+| Só biblioteca padrão | Roda em qualquer lugar, sem instalar nada | Sem validação de schema externa; o layout vive no código + nesta tabela |
+| Um pedido por arquivo (HDR duplicado = erro) | Contrato explícito em vez de comportamento ambíguo | Multi-pedido seria o próximo passo se o layout pedisse |
 
 ## Layout
 
@@ -65,6 +88,6 @@ Exemplo de saída:
 python3 -m unittest -v
 ```
 
-Os testes montam as linhas com o mesmo preenchimento do layout e cobrem o caminho feliz e os erros principais (total divergente, data inválida, registro desconhecido etc.).
+16 testes (`unittest`, sem dependência) montam as linhas com o mesmo preenchimento do layout e cobrem caminho feliz, divergência de total/quantidade, data inválida, registro desconhecido, HDR duplicado/ausente, linha curta, campo não-numérico e o caso clássico de centavos que quebra `float` (3 × R$ 0,10). CI roda em Python 3.11–3.13 a cada push.
 
 Limitação: um pedido por arquivo. Arquivo com vários pedidos (HDR repetido) hoje dá erro de propósito; suportar isso seria o próximo passo se o layout pedisse.

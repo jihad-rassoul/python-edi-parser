@@ -10,8 +10,12 @@ Só biblioteca padrão.
 
 import argparse
 import json
+import logging
 import sys
 from datetime import datetime
+from decimal import Decimal
+
+log = logging.getLogger(__name__)
 
 
 class ErroDeLayout(Exception):
@@ -76,12 +80,12 @@ def parse(texto):
                     "descricao": _campo(linha, 13, 43, numero_linha).strip(),
                     "quantidade": quantidade,
                     # dinheiro em centavos no arquivo, reais no JSON
-                    "preco_unitario": preco_centavos / 100,
-                    "subtotal": quantidade * preco_centavos / 100,
+                    "preco_unitario": float(Decimal(preco_centavos) / 100),
+                    "subtotal": float(Decimal(quantidade * preco_centavos) / 100),
                 }
             )
         elif tipo == "TOT":
-            total_declarado = _inteiro(_campo(linha, 3, 15, numero_linha), numero_linha, "total") / 100
+            total_declarado = Decimal(_inteiro(_campo(linha, 3, 15, numero_linha), numero_linha, "total")) / 100
             qtd_declarada = _inteiro(_campo(linha, 15, 18, numero_linha), numero_linha, "qtd_itens")
         else:
             raise ErroDeLayout(f"linha {numero_linha}: tipo de registro desconhecido {tipo!r}")
@@ -93,8 +97,12 @@ def parse(texto):
     if total_declarado is None:
         raise ErroDeLayout("arquivo sem registro TOT")
 
-    total_calculado = round(sum(i["subtotal"] for i in itens), 2)
-    if total_calculado != round(total_declarado, 2):
+    # Soma em Decimal a partir dos centavos: float somando 0.1+0.2 erra
+    # no último centavo e rejeitaria arquivo válido (ou aceitaria inválido).
+    total_calculado = sum(
+        (Decimal(str(i["subtotal"])) for i in itens), Decimal("0")
+    )
+    if total_calculado != total_declarado:
         raise ErroDeLayout(
             f"total não confere: TOT diz {total_declarado:.2f}, "
             f"soma dos itens dá {total_calculado:.2f}"
@@ -105,7 +113,8 @@ def parse(texto):
             f"arquivo tem {len(itens)}"
         )
 
-    return {**pedido, "itens": itens, "total": total_calculado}
+    log.info("pedido %s parseado: %d itens, total %s", pedido["numero"], len(itens), total_calculado)
+    return {**pedido, "itens": itens, "total": float(total_calculado)}
 
 
 def main(argv=None):
@@ -113,6 +122,7 @@ def main(argv=None):
     parser.add_argument("arquivo", help="arquivo texto no layout do README")
     parser.add_argument("--saida", help="arquivo JSON de saída (padrão: terminal)")
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s", stream=sys.stderr)
 
     try:
         with open(args.arquivo, encoding="utf-8") as f:
